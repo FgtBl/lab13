@@ -10,15 +10,15 @@ import (
 )
 
 type Property struct {
-	ID       int     `json:"id"`
-	City     string  `json:"city"`
-	District string  `json:"district"`
-	Price    float64 `json:"price"`
-	Area     float64 `json:"area"`
+	RequestID string  `json:"request_id"`
+	City      string  `json:"city"`
+	District  string  `json:"district"`
+	Price     float64 `json:"price"`
+	Area      float64 `json:"area"`
 }
 
 type AnalysisResult struct {
-	ID         int     `json:"id"`
+	RequestID  string  `json:"request_id"`
 	PricePerM2 float64 `json:"price_per_m2"`
 	Category   string  `json:"category"`
 	Worker     string  `json:"worker"`
@@ -67,7 +67,7 @@ func main() {
 			}
 
 			result := AnalysisResult{
-				ID:         property.ID,
+				RequestID:  property.RequestID,
 				PricePerM2: pricePerM2,
 				Category:   category,
 				Worker:     workerName,
@@ -83,13 +83,13 @@ func main() {
 			log.Printf(
 				"INFO: %s processed task ID=%d",
 				workerName,
-				property.ID,
+				property.RequestID,
 			)
 
 			fmt.Printf(
 				"%s processed property %d\n",
 				workerName,
-				property.ID,
+				property.RequestID,
 			)
 		},
 	)
