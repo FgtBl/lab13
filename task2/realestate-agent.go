@@ -21,107 +21,78 @@ type AnalysisResult struct {
 	ID         int     `json:"id"`
 	PricePerM2 float64 `json:"price_per_m2"`
 	Category   string  `json:"category"`
+	Worker     string  `json:"worker"`
 }
-
-// Счётчик обработанных задач
-var processedTasks int
 
 func main() {
 
-	// Создание файла логов
-	logFile, err := os.OpenFile(
-		"agent.log",
-		os.O_APPEND|os.O_CREATE|os.O_WRONLY,
-		0666,
-	)
+	workerName := os.Getenv("WORKER_NAME")
+
+	if workerName == "" {
+		workerName = "worker-unknown"
+	}
+
+	nc, err := nats.Connect(nats.DefaultURL)
 
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	defer logFile.Close()
-
-	// Вывод логов в консоль и файл
-	log.SetOutput(logFile)
-
-	// Подключение к NATS
-	nc, err := nats.Connect(nats.DefaultURL)
-
-	if err != nil {
-		log.Println("ERROR: NATS connection failed:", err)
-		return
-	}
-
 	defer nc.Close()
 
-	log.Println("INFO: Price Analysis Agent started")
+	log.Printf("INFO: %s started", workerName)
 
-	_, err = nc.Subscribe("realestate.price.request", func(msg *nats.Msg) {
+	_, err = nc.QueueSubscribe(
+		"realestate.price.request",
+		"price-workers",
+		func(msg *nats.Msg) {
 
-		log.Println("INFO: New task received")
+			var property Property
 
-		var property Property
+			err := json.Unmarshal(msg.Data, &property)
 
-		err := json.Unmarshal(msg.Data, &property)
+			if err != nil {
+				log.Println(err)
+				return
+			}
 
-		if err != nil {
-			log.Println("ERROR: JSON parse error:", err)
-			return
-		}
+			pricePerM2 := property.Price / property.Area
 
-		if property.Area <= 0 {
-			log.Println("ERROR: Invalid area")
-			return
-		}
+			category := "medium"
 
-		pricePerM2 := property.Price / property.Area
+			if pricePerM2 < 100000 {
+				category = "cheap"
+			} else if pricePerM2 > 250000 {
+				category = "expensive"
+			}
 
-		category := "medium"
+			result := AnalysisResult{
+				ID:         property.ID,
+				PricePerM2: pricePerM2,
+				Category:   category,
+				Worker:     workerName,
+			}
 
-		if pricePerM2 < 100000 {
-			category = "cheap"
-		} else if pricePerM2 > 250000 {
-			category = "expensive"
-		}
+			data, _ := json.Marshal(result)
 
-		result := AnalysisResult{
-			ID:         property.ID,
-			PricePerM2: pricePerM2,
-			Category:   category,
-		}
+			nc.Publish(
+				"realestate.price.response",
+				data,
+			)
 
-		resultJSON, err := json.Marshal(result)
+			log.Printf(
+				"INFO: %s processed task ID=%d",
+				workerName,
+				property.ID,
+			)
 
-		if err != nil {
-			log.Println("ERROR: JSON marshal error:", err)
-			return
-		}
-
-		err = nc.Publish(
-			"realestate.price.response",
-			resultJSON,
-		)
-
-		if err != nil {
-			log.Println("ERROR: Publish failed:", err)
-			return
-		}
-
-		// Увеличение счётчика
-		processedTasks++
-
-		log.Printf(
-			"INFO: Property ID=%d processed successfully",
-			property.ID,
-		)
-
-		log.Printf(
-			"INFO: Processed tasks total=%d",
-			processedTasks,
-		)
-
-		fmt.Println("Processed:", property.ID)
-	})
+			fmt.Printf(
+				"%s processed property %d\n",
+				workerName,
+				property.ID,
+			)
+		},
+	)
 
 	if err != nil {
 		log.Fatal(err)

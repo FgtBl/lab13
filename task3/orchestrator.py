@@ -92,13 +92,21 @@ async def main():
     # Задача
     # =========================
 
-    task = {
-        "id": 101,
-        "city": "Москва",
-        "district": "Центральный",
-        "price": 12500000,
-        "area": 55
-    }
+    for i in range(1, 11):
+        task = {
+            "id": i,
+            "city": "Москва",
+            "district": "Центральный",
+            "price": 10000000 + i * 100000,
+            "area": 50 + i
+        }
+
+        await nc.publish(
+            "realestate.price.request",
+            json.dumps(task).encode()
+        )
+
+        logger.info(f"Task {i} sent")
 
     # =========================
     # Retry-механизм
