@@ -1,39 +1,67 @@
 import asyncio
 import json
+import logging
+
 from nats.aio.client import Client as NATS
+
+
+# Настройка логирования
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    handlers=[
+        logging.FileHandler("orchestrator.log"),
+        logging.StreamHandler()
+    ]
+)
+
+logger = logging.getLogger(__name__)
+
+# Счётчик задач
+processed_tasks = 0
 
 
 async def main():
 
-    # Подключение к NATS
+    global processed_tasks
+
     nc = NATS()
 
-    await nc.connect("nats://127.0.0.1:4222")
+    try:
+        await nc.connect("nats://127.0.0.1:4222")
 
-    print("Orchestrator connected to NATS")
+        logger.info("Connected to NATS")
 
-    # Событие ожидания ответа
+    except Exception as e:
+
+        logger.error(f"NATS connection failed: {e}")
+
+        return
+
     response_future = asyncio.Future()
 
-    # Обработчик ответа от агента
     async def message_handler(msg):
+
+        global processed_tasks
 
         data = json.loads(msg.data.decode())
 
-        print("\nReceived response:")
-        print(json.dumps(data, indent=4, ensure_ascii=False))
+        logger.info(f"Response received: {data}")
 
-        # Передаём результат в future
+        processed_tasks += 1
+
+        logger.info(
+            f"Processed tasks total={processed_tasks}"
+        )
+
         if not response_future.done():
             response_future.set_result(data)
 
-    # Подписка на очередь ответов
     await nc.subscribe(
         "realestate.price.response",
         cb=message_handler
     )
 
-    # Формирование задачи
     task = {
         "id": 101,
         "city": "Москва",
@@ -42,28 +70,31 @@ async def main():
         "area": 55
     }
 
-    # Отправка задачи агенту
+    logger.info("Sending task to agent")
+
     await nc.publish(
         "realestate.price.request",
         json.dumps(task).encode()
     )
 
-    print("\nTask sent to agent")
-
     try:
-        # Ожидание результата с таймаутом
+
         result = await asyncio.wait_for(
             response_future,
             timeout=5.0
         )
 
-        print("\nTask completed successfully")
+        logger.info(
+            f"Task completed successfully: {result}"
+        )
 
     except asyncio.TimeoutError:
-        print("\nERROR: Agent response timeout")
 
-    # Закрытие соединения
+        logger.error("Agent response timeout")
+
     await nc.close()
+
+    logger.info("Connection closed")
 
 
 if __name__ == "__main__":
